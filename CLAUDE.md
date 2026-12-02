@@ -65,5 +65,5 @@ Hand-build requests only for cases sessions cannot produce, such as ambient
 spans, typed-nil sending params, or legacy resources/subscribe. Supply a
 non-nil session. Current clients send server/discover, not initialize.
 
-On an SDK upgrade, check for mcp.HasParams to replace local reflection and
-Request.GetID to populate jsonrpc.request.id.
+Use mcp.HasParams before reading possibly typed-nil request params.
+Request.GetID is valid for incoming calls, not SDK-originated outgoing calls.

@@ -16,7 +16,7 @@ func TraceSending(tp trace.TracerProvider, opts ...Option) mcp.Middleware {
 		return func(
 			ctx context.Context, method string, req mcp.Request,
 		) (mcp.Result, error) {
-			name, attrs := describe(method, params(req), req.GetSession())
+			name, attrs := describe(method, params(req), req)
 			ctx, span := tracer.Start(ctx, name,
 				trace.WithSpanKind(trace.SpanKindClient),
 				trace.WithAttributes(attrs...))

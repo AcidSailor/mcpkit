@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -86,6 +87,8 @@ func TestTraceSendingTool(t *testing.T) {
 	out := span(t, sent, "tools/call echo")
 	in := span(t, received, "tools/call echo")
 	require.Equal(t, trace.SpanKindClient, out.SpanKind())
+	require.NotContains(t, attrs(out), attribute.Key("jsonrpc.request.id"))
+	require.NotEmpty(t, attrs(in)["jsonrpc.request.id"])
 	require.Equal(t, parent.SpanContext(), out.Parent())
 	require.Equal(t, out.SpanContext().SpanID(), in.Parent().SpanID())
 	require.Equal(t, out.SpanContext().TraceID(), in.SpanContext().TraceID())
@@ -104,12 +107,13 @@ func TestTraceSendingRootAndError(t *testing.T) {
 	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	c.AddSendingMiddleware(telemetry.TraceSending(tp))
 	cs := sendingPair(t, s, c)
-	require.NoError(t, cs.Ping(t.Context(), nil))
-	out := span(t, sent, "ping")
+	_, err := cs.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	out := span(t, sent, "tools/list")
 	require.False(t, out.Parent().IsValid())
 	require.Equal(t, out.SpanContext().SpanID(),
-		span(t, received, "ping").Parent().SpanID())
-	_, err := cs.ReadResource(t.Context(),
+		span(t, received, "tools/list").Parent().SpanID())
+	_, err = cs.ReadResource(t.Context(),
 		&mcp.ReadResourceParams{URI: "test://missing"})
 	require.Error(t, err)
 	require.Equal(t, codes.Error, span(t, sent, "resources/read").Status().Code)
@@ -164,6 +168,8 @@ func TestTraceSendingNotification(t *testing.T) {
 	}, time.Second, time.Millisecond)
 	out := span(t, sr, "notifications/progress")
 	in := span(t, remote, "notifications/progress")
+	require.NotContains(t, attrs(out), attribute.Key("jsonrpc.request.id"))
+	require.NotContains(t, attrs(in), attribute.Key("jsonrpc.request.id"))
 	require.Equal(
 		t,
 		span(t, sr, "tools/call progress").SpanContext(),
@@ -230,7 +236,7 @@ func TestTraceSendingCustomPropagator(t *testing.T) {
 			return func(
 				ctx context.Context, method string, req mcp.Request,
 			) (mcp.Result, error) {
-				if method == "ping" {
+				if method == "tools/list" {
 					got <- baggage.FromContext(ctx).Member("tenant").Value()
 				}
 				return next(ctx, method, req)
@@ -246,9 +252,7 @@ func TestTraceSendingCustomPropagator(t *testing.T) {
 	require.NoError(t, err)
 	bag, err := baggage.New(member)
 	require.NoError(t, err)
-	require.NoError(
-		t,
-		cs.Ping(baggage.ContextWithBaggage(t.Context(), bag), nil),
-	)
+	_, err = cs.ListTools(baggage.ContextWithBaggage(t.Context(), bag), nil)
+	require.NoError(t, err)
 	require.Equal(t, "demo", <-got)
 }

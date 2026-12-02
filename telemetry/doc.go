@@ -78,8 +78,10 @@
 // the span failed.
 //
 // MCP keys are declared locally because semconv v1.42.0 moved them to the
-// GenAI conventions repository. These spans omit jsonrpc.request.id,
-// mcp.protocol.version, and network attributes.
+// GenAI conventions repository. Valid request IDs are recorded as strings in
+// jsonrpc.request.id. Notifications and SDK-originated outgoing requests have
+// no ID at the middleware boundary, so that attribute is omitted for them.
+// These spans omit mcp.protocol.version and network attributes.
 //
 // Receiving params may be typed nil; normalize them before calling GetMeta.
 // Sending copies only the top-level request, params, and metadata map. Nested
