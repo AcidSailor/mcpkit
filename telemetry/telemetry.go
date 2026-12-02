@@ -3,8 +3,8 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strconv"
 
@@ -25,6 +25,7 @@ const toolError = "tool_error"
 
 // MCP keys live outside the Go semconv package.
 const (
+	keyRequestID     = attribute.Key("jsonrpc.request.id")
 	keyMethodName    = attribute.Key("mcp.method.name")
 	keySessionID     = attribute.Key("mcp.session.id")
 	keyResourceURI   = attribute.Key("mcp.resource.uri")
@@ -57,7 +58,7 @@ func TraceReceiving(tp trace.TracerProvider, opts ...Option) mcp.Middleware {
 			req mcp.Request,
 		) (mcp.Result, error) {
 			p := params(req)
-			name, attrs := describe(method, p, req.GetSession())
+			name, attrs := describe(method, p, req)
 
 			start := make([]trace.SpanStartOption, 0, 3)
 			start = append(start, kind, trace.WithAttributes(attrs...))
@@ -113,10 +114,10 @@ func tracing(
 func describe(
 	method string,
 	p mcp.Params,
-	s mcp.Session,
+	req mcp.Request,
 ) (string, []attribute.KeyValue) {
-	// Method, tool, operation, and session are the most set at once.
-	attrs := make([]attribute.KeyValue, 0, 4)
+	// Method, tool, operation, session, and request ID can be set at once.
+	attrs := make([]attribute.KeyValue, 0, 5)
 	attrs = append(attrs, keyMethodName.String(method))
 
 	switch p := p.(type) {
@@ -139,8 +140,11 @@ func describe(
 		attrs = append(attrs, keyResourceURI.String(p.URI))
 	}
 
-	if id := s.ID(); id != "" {
+	if id := req.GetSession().ID(); id != "" {
 		attrs = append(attrs, keySessionID.String(id))
+	}
+	if id := req.GetID(); id.IsValid() {
+		attrs = append(attrs, keyRequestID.String(fmt.Sprint(id.Raw())))
 	}
 	return spanName(method, p), attrs
 }
@@ -189,14 +193,10 @@ func record(span trace.Span, res mcp.Result, err error) {
 
 // params normalizes typed-nil SDK params to a nil interface.
 func params(req mcp.Request) mcp.Params {
-	p := req.GetParams()
-	if p == nil {
+	if !mcp.HasParams(req) {
 		return nil
 	}
-	if v := reflect.ValueOf(p); v.Kind() == reflect.Pointer && v.IsNil() {
-		return nil
-	}
-	return p
+	return req.GetParams()
 }
 
 // metaCarrier adapts incoming _meta; Get reads only string values.

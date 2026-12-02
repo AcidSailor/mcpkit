@@ -322,16 +322,20 @@ func TestLogPayload(t *testing.T) {
 	require.IsType(t, &mcp.CallToolResult{}, got)
 }
 
-// Ping supplies typed-nil params.
+// Current sessions cannot send ping's typed-nil params.
 func TestLogPingPayload(t *testing.T) {
 	var got mcp.Params = &mcp.CallToolParamsRaw{}
-	s, h := loggedServer(t, slog.LevelDebug, telemetry.WithPayload(
+	h := &recordHandler{}
+	req := &mcp.ServerRequest[*mcp.PingParams]{
+		Session: &mcp.ServerSession{},
+	}
+	_, err := telemetry.Log(slog.New(h), telemetry.WithPayload(
 		func(_ string, p mcp.Params, _ mcp.Result) []slog.Attr {
 			got = p
 			return nil
 		},
-	))
-	require.NoError(t, mcptest.NewSession(t, s).Ping(t.Context(), nil))
+	))(nop)(t.Context(), "ping", req)
+	require.NoError(t, err)
 
 	require.Equal(t, "ping", h.only(t).msg)
 	require.Nil(t, got)
@@ -436,11 +440,12 @@ func TestLogInsideSpan(t *testing.T) {
 		telemetry.TraceReceiving(tp),
 		telemetry.Log(slog.New(h)),
 	)
-	require.NoError(t, mcptest.NewSession(t, s).Ping(t.Context(), nil))
+	_, err := mcptest.NewSession(t, s).ListTools(t.Context(), nil)
+	require.NoError(t, err)
 
 	r := h.only(t)
 	require.True(t, r.span.IsValid())
-	require.Equal(t, span(t, sr, "ping").SpanContext(), r.span)
+	require.Equal(t, span(t, sr, "tools/list").SpanContext(), r.span)
 }
 
 func TestNilLoggerPanics(t *testing.T) {

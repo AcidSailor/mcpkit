@@ -2,6 +2,7 @@ package telemetry_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"testing"
@@ -156,11 +157,14 @@ func TestToolCallSpan(t *testing.T) {
 	require.Equal(t, trace.SpanKindServer, s.SpanKind())
 	require.Equal(t, codes.Unset, s.Status().Code)
 	require.False(t, s.Parent().IsValid())
+	got := attrs(s)
+	require.NotEmpty(t, got["jsonrpc.request.id"])
+	delete(got, "jsonrpc.request.id")
 	require.Equal(t, map[attribute.Key]string{
 		"mcp.method.name":       "tools/call",
 		"gen_ai.tool.name":      "echo",
 		"gen_ai.operation.name": "execute_tool",
-	}, attrs(s))
+	}, got)
 }
 
 func TestToolErrorSpan(t *testing.T) {
@@ -270,12 +274,45 @@ func TestNonStringMetaIgnored(t *testing.T) {
 	require.False(t, span(t, sr, "tools/call echo").Parent().IsValid())
 }
 
-// Ping supplies typed-nil params.
+// Current sessions cannot send ping's typed-nil params.
 func TestPingSpan(t *testing.T) {
-	cs, sr := tracedSession(t)
-	require.NoError(t, cs.Ping(t.Context(), nil))
-
-	span(t, sr, "ping")
+	for _, tc := range []struct {
+		name string
+		raw  any
+		want string
+	}{
+		{name: "notification"},
+		{name: "numeric", raw: json.Number("42"), want: "42"},
+		{name: "zero", raw: json.Number("0"), want: "0"},
+		{
+			name: "large", raw: json.Number("9007199254740993"),
+			want: "9007199254740993",
+		},
+		{name: "string", raw: "request-42", want: "request-42"},
+		{name: "empty_string", raw: "", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var id jsonrpc.ID
+			if tc.raw != nil {
+				var err error
+				id, err = jsonrpc.MakeID(tc.raw)
+				require.NoError(t, err)
+			}
+			s := direct(t, t.Context(), "ping",
+				&mcp.ServerRequest[*mcp.PingParams]{
+					Session: &mcp.ServerSession{}, ID: id,
+				},
+			)
+			require.Equal(t, "ping", s.Name())
+			got := attrs(s)
+			if tc.raw == nil {
+				require.NotContains(t, got, attribute.Key("jsonrpc.request.id"))
+			} else {
+				require.Contains(t, got, attribute.Key("jsonrpc.request.id"))
+				require.Equal(t, tc.want, got["jsonrpc.request.id"])
+			}
+		})
+	}
 }
 
 // direct covers cases mcptest cannot produce and returns the ended span.

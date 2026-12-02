@@ -126,16 +126,19 @@ func classify(res mcp.Result, err error) (Outcome, error) {
 	}
 	switch r := res.(type) {
 	case *mcp.GetPromptResult:
-		if r != nil && r.NeedsInput() {
+		if r != nil && (r.NeedsInput() ||
+			r.InputRequests != nil || r.RequestState != "") {
 			return OutcomeInputRequired, nil
 		}
 	case *mcp.ReadResourceResult:
-		if r != nil && r.NeedsInput() {
+		if r != nil && (r.NeedsInput() ||
+			r.InputRequests != nil || r.RequestState != "") {
 			return OutcomeInputRequired, nil
 		}
 	case *mcp.CallToolResult:
 		if r != nil {
-			if r.NeedsInput() {
+			if r.NeedsInput() ||
+				r.InputRequests != nil || r.RequestState != "" {
 				return OutcomeInputRequired, nil
 			}
 			if r.IsError {
